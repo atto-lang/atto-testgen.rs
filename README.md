@@ -29,3 +29,7 @@ Run the tests with `cargo test --locked`.
 The generator consumes declared branch predicates. Coverage search, path constraints and generated Atto test files are future work.
 
 This project covers the scope proposed under `atto-fuzzer.rs`.
+
+## Input limits
+
+Standard input is limited to 1 MiB.
