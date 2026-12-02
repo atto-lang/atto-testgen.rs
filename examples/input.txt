@@ -1,0 +1,1 @@
+can_enter ge 18 16 20

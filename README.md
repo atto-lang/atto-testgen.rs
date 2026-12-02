@@ -1,15 +1,35 @@
-# atto-testgen.rs
+# Generate integer boundary test cases
 
-Property-based and coverage-directed test generation using index facts, path constraints and bounded fuzzing of owned fixtures.
+Generate a deterministic set of input/expected-result cases around comparison cutoffs. Include cutoff, valid neighbors and each end of the declared input domain.
 
-## First milestone
+## Input
 
-Generate and run a test that covers a previously untested branch.
+Each line is `NAME OP CUTOFF MIN MAX`. Operators are `lt`, `le`, `eq`, `ge` and `gt`; all numbers are signed 64-bit integers.
 
-## Related proposals
+## Run
+
+```sh
+cargo run --locked < examples/input.txt
+```
+
+Expected stdout:
+
+```text
+can_enter 16 false
+can_enter 17 false
+can_enter 18 true
+can_enter 19 true
+can_enter 20 true
+```
+
+Run the tests with `cargo test --locked`.
+
+## Current scope
+
+The generator consumes declared branch predicates. Coverage search, path constraints and generated Atto test files are future work.
 
 This project covers the scope proposed under `atto-fuzzer.rs`.
 
-## Status
+## Input limits
 
-This repository currently documents the proposed scope.
+Standard input is limited to 1 MiB.
