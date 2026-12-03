@@ -16,7 +16,46 @@ fn number<T: std::str::FromStr>(value: &str, line: usize) -> Result<T, String> {
 }
 
 use std::collections::BTreeSet;
-fn run(input: &str, _args: &[String]) -> Result<String, String> {
+
+const MAX_RANDOM_CASES: usize = 4096;
+const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+
+// SplitMix64, pinned algorithm for portable corpus reproduction.
+// Not cryptographic; intended only for deterministic test data.
+fn next_word(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e3779b97f4a7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    z ^ (z >> 31)
+}
+
+// Map the full u64 domain to a signed inclusive range. Multiply-high
+// bounds the work to a single draw (tiny bias for non-power-of-two ranges).
+fn sample(state: &mut u64, min: i64, max: i64) -> i64 {
+    let width = (i128::from(max) - i128::from(min) + 1) as u128;
+    let offset = (u128::from(next_word(state)) * width) >> 64;
+    (i128::from(min) + offset as i128) as i64
+}
+
+fn options(args: &[String]) -> Result<(u64, usize), String> {
+    match args {
+        [] => Ok((0, 0)),
+        [mode, seed, count] if mode == "--fuzz" => {
+            let seed = seed.parse::<u64>().map_err(|_| "invalid seed")?;
+            let count = count.parse::<usize>().map_err(|_| "invalid count")?;
+            if !(1..=MAX_RANDOM_CASES).contains(&count) {
+                return Err("count must be between 1 and 4096".into());
+            }
+            Ok((seed, count))
+        }
+        _ => Err("usage: atto-testgen [--fuzz SEED COUNT]".into()),
+    }
+}
+
+fn run(input: &str, args: &[String]) -> Result<String, String> {
+    let (mut seed, count) = options(args)?;
+    let mut draws_left = 65_536usize;
     let mut out = String::new();
     for (line, f) in rows(input) {
         let [name, op, t, min, max] = f.as_slice() else {
@@ -27,13 +66,20 @@ fn run(input: &str, _args: &[String]) -> Result<String, String> {
         if min > max || !matches!(*op, "lt" | "le" | "eq" | "ge" | "gt") {
             return Err(format!("line {line}: invalid comparison or range"));
         }
-        let candidates = BTreeSet::from([
+        let mut candidates = BTreeSet::from([
             Some(min),
             Some(max),
             t.checked_sub(1),
             Some(t),
             t.checked_add(1),
         ]);
+        if count > draws_left {
+            return Err("total random draw budget exceeded".into());
+        }
+        draws_left -= count;
+        for _ in 0..count {
+            candidates.insert(Some(sample(&mut seed, min, max)));
+        }
         for x in candidates
             .into_iter()
             .flatten()
@@ -46,7 +92,11 @@ fn run(input: &str, _args: &[String]) -> Result<String, String> {
                 "ge" => x >= t,
                 _ => x > t,
             };
-            out.push_str(&format!("{name} {x} {pass}\n"));
+            let row = format!("{name} {x} {pass}\n");
+            if row.len() > MAX_OUTPUT - out.len() {
+                return Err("output budget exceeded".into());
+            }
+            out.push_str(&row);
         }
     }
     Ok(out)
@@ -64,10 +114,6 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if !args.is_empty() {
-        eprintln!("unexpected arguments");
-        return ExitCode::from(2);
-    }
     let result = input::text(io::stdin().lock(), 1024 * 1024)
         .map_err(|error| format!("stdin: {error}"))
         .and_then(|input| run(&input, &args));
@@ -96,6 +142,28 @@ mod tests {
     #[test]
     fn example() {
         assert_eq!(run(include_str!("../examples/input.txt"), &[]).unwrap(), "can_enter 16 false\ncan_enter 17 false\ncan_enter 18 true\ncan_enter 19 true\ncan_enter 20 true\n");
+    }
+    #[test]
+    fn seeded_corpus_is_reproducible_and_bounded() {
+        let args = ["--fuzz", "42", "64"].map(str::to_owned);
+        let input = "x lt 0 -9223372036854775808 9223372036854775807";
+        let a = run(input, &args).unwrap();
+        assert_eq!(a, run(input, &args).unwrap());
+        assert_ne!(a, run(input, &["--fuzz", "43", "64"].map(str::to_owned)).unwrap());
+        assert!(a.lines().count() > 5 && a.lines().count() <= 69);
+        for row in a.lines() {
+            let f: Vec<_> = row.split_ascii_whitespace().collect();
+            let x: i64 = f[1].parse().unwrap();
+            assert_eq!(f[2], if x < 0 { "true" } else { "false" });
+        }
+        assert_eq!(run("x eq 7 7 7", &args).unwrap(), "x 7 true\n");
+        assert!(run("x eq 0 0 1", &["--fuzz", "1", "4097"].map(str::to_owned)).is_err());
+        let many = "x eq 0 0 1\n".repeat(17);
+        assert!(run(&many, &["--fuzz", "1", "4096"].map(str::to_owned)).is_err());
+    }
+    #[test]
+    fn rng_version_is_pinned() {
+        assert_eq!(next_word(&mut 0), 0xe220a8397b1dcdaf);
     }
     #[test]
     fn rejects_bad_input() {
