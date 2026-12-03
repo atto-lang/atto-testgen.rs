@@ -165,6 +165,40 @@ mod tests {
     fn rng_version_is_pinned() {
         assert_eq!(next_word(&mut 0), 0xe220a8397b1dcdaf);
     }
+
+    #[test]
+    fn sampled_range_and_order_properties() {
+        let endpoints = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX];
+        for &min in &endpoints {
+            for &max in &endpoints {
+                if min > max { continue; }
+                for seed in 0..64 {
+                    let mut state = seed;
+                    for _ in 0..32 {
+                        let x = sample(&mut state, min, max);
+                        assert!((min..=max).contains(&x));
+                    }
+                }
+            }
+        }
+        for min in -4..=4 {
+            for max in min..=4 {
+                for cutoff in -5..=5 {
+                    let input = format!("x eq {cutoff} {min} {max}");
+                    let result = run(&input, &["--fuzz", "42", "16"].map(str::to_owned)).unwrap();
+                    let cases: Vec<i64> = result.lines().map(|row| {
+                        let parts: Vec<_> = row.split_ascii_whitespace().collect();
+                        let x = parts[1].parse::<i64>().unwrap();
+                        assert_eq!(parts[2], if x == cutoff { "true" } else { "false" });
+                        x
+                    }).collect();
+                    assert_eq!(cases.first(), Some(&min));
+                    assert_eq!(cases.last(), Some(&max));
+                    assert!(cases.windows(2).all(|w| w[0] < w[1]));
+                }
+            }
+        }
+    }
     #[test]
     fn rejects_bad_input() {
         assert!(run("x ne 0 1 2", &[]).is_err());
