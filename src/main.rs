@@ -204,3 +204,40 @@ mod tests {
         assert!(run("x ne 0 1 2", &[]).is_err());
     }
 }
+
+#[cfg(test)]
+mod portable_sampler_regressions {
+    use super::*;
+
+    #[test]
+    fn splitmix64_sequence_is_pinned_across_targets() {
+        let expected = [0xe220a8397b1dcdaf, 0x6e789e6aa1b965f4, 0x06c45d188009454f, 0xf88bb8a8724c81ec, 0x1b39896a51a8749b, 0x53cb9f0c747ea2ea, 0x2c829abe1f4532e1, 0xc584133ac916ab3c];
+        let mut state = 0;
+        for word in expected {
+            assert_eq!(next_word(&mut state), word);
+        }
+    }
+
+    #[test]
+    fn full_width_and_boundary_sampling_match_exact_quotient() {
+        let bounds = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX];
+        for lo in bounds {
+            for hi in bounds {
+                if lo > hi {
+                    continue;
+                }
+                for seed in [0, 1, 42, u64::MAX - 1, u64::MAX] {
+                    let mut state = seed;
+                    let mut oracle_state = seed;
+                    for _ in 0..64 {
+                        let word = u128::from(next_word(&mut oracle_state));
+                        let width = (i128::from(hi) - i128::from(lo) + 1) as u128;
+                        let expected = i128::from(lo) + (word * width / (1_u128 << 64)) as i128;
+                        assert_eq!(i128::from(sample(&mut state, lo, hi)), expected);
+                        assert_eq!(state, oracle_state);
+                    }
+                }
+            }
+        }
+    }
+}
