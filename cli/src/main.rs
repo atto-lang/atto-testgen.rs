@@ -95,7 +95,7 @@ mod tests {
     use super::*;
     #[test]
     fn example() {
-        assert_eq!(run(include_str!("../examples/input.txt"), &[]).unwrap(), "can_enter 16 false\ncan_enter 17 false\ncan_enter 18 true\ncan_enter 19 true\ncan_enter 20 true\n");
+        assert_eq!(run(include_str!("../../examples/input.txt"), &[]).unwrap(), "can_enter 16 false\ncan_enter 17 false\ncan_enter 18 true\ncan_enter 19 true\ncan_enter 20 true\n");
     }
     #[test]
     fn rejects_bad_input() {
