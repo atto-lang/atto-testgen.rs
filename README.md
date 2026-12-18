@@ -34,6 +34,20 @@ This project covers the scope proposed under `atto-fuzzer.rs`.
 
 Standard input is limited to 1 MiB.
 
+## Seeded corpus generation (experimental)
+
+`cargo run --locked -- --fuzz 42 64 < examples/input.txt`
+
+The generator adds up to 64 random draws per predicate to the existing
+boundary cases, deduplicates and sorts each predicate's values, and emits
+the declared comparison oracle. SplitMix64 and multiply-high range mapping
+are fixed for reproducibility; the mapping has a small distribution bias.
+The same input bytes, version, seed and count reproduce the same corpus.
+Counts are limited to 4096 per predicate and 65536 total draws; output is
+limited to 4 MiB. Duplicates mean fewer unique cases than requested.
+
+This generates integer test data only; it does not execute guest programs,
+mutate structured inputs, minimize failures or perform coverage guidance.
 ## CLI contract
 
 Standalone source invocation: `cargo run --locked < examples/input.txt`. Input is a declared integer predicate and domain; output is deterministic boundary cases. Generated Atto test files and actual backend execution are not established. This component does not replace `atto test`; launcher registration remains unqualified.
